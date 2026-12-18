@@ -45,13 +45,13 @@ try{
  assert.equal(await page.locator('#error').isVisible(),false);
  assert.doesNotMatch(await page.locator('#updated-at').textContent(),/2026/);
  assert.match(await page.locator('#updated-at').getAttribute('title'),/2026/);
- const loadedFont=await page.evaluate(async()=>{await document.fonts.load('400 14px "Smiley Sans"');await document.fonts.ready;return [...document.fonts].some(face=>face.family.includes('Smiley Sans')&&face.status==='loaded');});
+ const loadedFont=await page.evaluate(async()=>{await document.fonts.load('400 14px "Along UI"');await document.fonts.ready;return [...document.fonts].some(face=>face.family.includes('Along UI')&&face.status==='loaded');});
  assert.equal(loadedFont,true);
  const assetBase=(await page.locator('link[href$="styles.css"]').getAttribute('href')).replace('styles.css','');
- const fontURL=new URL(assetBase+'fonts/smiley-sans/SmileySans-Oblique.woff2',page.url());
+ const fontURL=new URL(assetBase+'fonts/smiley-sans/AlongUI.woff2',page.url());
  assert.ok(requests.some(request=>request.path===fontURL.pathname),'The font must load relative to versioned CSS under the nested map path.');
  const fontResponse=await fetch(fontURL);assert.equal(fontResponse.headers.get('content-type'),'font/woff2');
- assert.deepEqual(Buffer.from(await fontResponse.arrayBuffer()),await fs.readFile(path.join(root,'web/fonts/smiley-sans/SmileySans-Oblique.woff2')));
+ assert.deepEqual(Buffer.from(await fontResponse.arrayBuffer()),await fs.readFile(path.join(root,'web/fonts/smiley-sans/AlongUI.woff2')));
  const licenseResponse=await fetch(new URL(assetBase+'fonts/smiley-sans/LICENSE',page.url()));assert.equal(licenseResponse.status,200);assert.match(await licenseResponse.text(),/SIL OPEN FONT LICENSE/);
  await page.locator('#toggle-places').click();await page.locator('.place-button').first().click();
  const defaultName=await page.locator('.place-name').first().textContent();
@@ -109,7 +109,7 @@ try{
   device.on('pageerror',error=>errors.push(error.message));
   await device.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
   await device.goto(origin+'/map/');
-  await device.waitForFunction(()=>document.querySelector('.place-name').textContent==='合成球馆🏸');
+  await device.waitForFunction(()=>document.querySelector('.place-name')?.textContent==='合成球馆🏸');
   await device.locator('#toggle-places').click();
   const canvas=()=>device.locator('.route-canvas').evaluate(async element=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return element.toDataURL();});
   await device.waitForFunction(()=>document.querySelector('.route-canvas').width===document.querySelector('#map').clientWidth*devicePixelRatio);
@@ -189,7 +189,7 @@ try{
  }
  const stale={labels:{[memberIds[0]]:'浏览器旧名称'},merges:[{anchorId:memberIds[0],memberIds:shared.tracks.map(track=>track.id)}]};
  await sharedPages[0].evaluate(({key,stale})=>{localStorage.setItem(key,JSON.stringify(stale.labels));localStorage.setItem(key+':merges',JSON.stringify(stale.merges));},{key:labelKey,stale});
- await sharedPages[0].reload();await sharedPages[0].waitForFunction(()=>document.querySelector('.place-name').textContent==='合成球馆🏸');
+ await sharedPages[0].reload();await sharedPages[0].waitForFunction(()=>document.querySelector('.place-name')?.textContent==='合成球馆🏸');
  assert.equal(await sharedPages[0].locator('.place-button').count(),3);
  assert.equal((await sharedPages[0].locator('#badminton-stat').textContent()).trim(),'9 次');
  assert.deepEqual(await sharedPages[0].evaluate(key=>({labels:JSON.parse(localStorage.getItem(key)),merges:JSON.parse(localStorage.getItem(key+':merges'))}),labelKey),stale);
@@ -197,7 +197,7 @@ try{
  await fs.writeFile(path.join(site,'dataset.json'),JSON.stringify(revised));
  for(const device of sharedPages){
   await device.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await device.waitForFunction(()=>document.querySelector('.place-name').textContent==='统一新名称');
+  await device.waitForFunction(()=>document.querySelector('.place-name')?.textContent==='统一新名称');
   assert.equal((await device.locator('#badminton-stat').textContent()).trim(),'0 次');
   assert.equal(await device.locator('.place-button').count(),3);
  }
@@ -218,7 +218,7 @@ try{
  await cachedPage.goto(origin+'/map/');await cachedPage.waitForFunction(()=>document.querySelector('#visible-stat').textContent.includes('12 次'));
  const old=await state();
  assert.equal(old.border,'1px');assert.equal(old.background,'rgb(20, 33, 38)');
- const oldHash=(await cachedPage.locator('script[src$="app.mjs"]').getAttribute('src')).match(/assets\/([a-f0-9]{64})\//)[1];
+ const oldHash=(await cachedPage.locator('script[src$="app.js"]').getAttribute('src')).match(/assets\/([a-f0-9]{64})\//)[1];
  const oldRequests=requests.filter(request=>request.path.includes(oldHash));
  assert.ok(oldRequests.some(request=>request.path.endsWith('/styles.css')));
  const requestOffset=requests.length;
@@ -227,7 +227,7 @@ try{
  const fresh=await state();
  assert.equal(fresh.border,'0px','A normal navigation must replace the cached bordered Running button.');
  assert.equal(fresh.background,'rgb(32, 33, 35)','A normal navigation must load the neutral dark map.');
- const freshHash=(await cachedPage.locator('script[src$="app.mjs"]').getAttribute('src')).match(/assets\/([a-f0-9]{64})\//)[1];
+ const freshHash=(await cachedPage.locator('script[src$="app.js"]').getAttribute('src')).match(/assets\/([a-f0-9]{64})\//)[1];
  assert.notEqual(freshHash,oldHash);
  const freshRequests=requests.slice(requestOffset).filter(request=>/\.(css|mjs|js)$/.test(request.path));
  assert.ok(freshRequests.some(request=>request.path.endsWith('/styles.css')));

@@ -34,6 +34,14 @@ const server = createServer(async (request, response) => {
   response.on('finish', () => { record.finished = performance.now(); record.status = response.statusCode; });
   response.on('close', () => { record.closed = performance.now(); });
   if (asset === 'dataset.json') {
+    if (scenario.kind === 'cache') {
+      const tag = '"' + 'a'.repeat(64) + '"';
+      const headers = { ETag: tag, 'X-Along-Cache': 'public-v1', 'Cache-Control': 'no-cache' };
+      if (request.headers['if-none-match'] === tag) {
+        scenario.release = () => response.writeHead(304, headers).end();
+      } else response.writeHead(200, headers).end(dataset);
+      return;
+    }
     if (scenario.kind === 'network') { request.socket.destroy(); return; }
     const status = scenario.kind === 'missing' ? 404 : scenario.kind === 'http' ? 503 : 200;
     if (request.method === 'HEAD') { response.writeHead(status, { ETag: '"startup-test"' }).end(); return; }
@@ -62,7 +70,7 @@ const server = createServer(async (request, response) => {
     const bytes = await fs.readFile(path.join(site, asset || 'index.html'));
     const headers = { 'Content-Type': types[path.extname(asset || 'index.html')] || 'text/plain', 'Cache-Control': 'no-store', 'Content-Security-Policy': csp };
     const send = () => response.writeHead(200, headers).end(bytes);
-    if (asset.endsWith('/app.mjs') && scenario.appDelay) later(send, scenario.appDelay);
+    if (asset.endsWith('/app.js') && scenario.appDelay) later(send, scenario.appDelay);
     else send();
   } catch { response.writeHead(404).end(); }
 });
@@ -118,16 +126,29 @@ try {
   assert.match(await delayed.page.locator('#history-stat').textContent(), /读取中/);
   scenarios.get('delayed').releaseBody();
   await delayed.page.waitForFunction(() => document.querySelector('#visible-stat').textContent.includes('12 次'));
-  const assets = requests.filter(request => request.scenario === 'delayed' && /\.mjs$/.test(request.path));
+  const assets = requests.filter(request => request.scenario === 'delayed' && /\/(app|model|map-layer|icons|wheel-zoom|place-geography|gcoord)\.js$/.test(request.path));
   assert.equal(new Set(assets.map(request => request.path)).size, assets.length, 'Preloaded imports reuse each module URL.');
   assert.equal(assets.length, 7);
   assert.ok(assets.every(request => /\/map\/assets\/[a-f0-9]{64}\//.test(request.path)));
   const dataRequest = requests.find(request => request.scenario === 'delayed' && request.path.endsWith('/dataset.json'));
-  const appRequest = assets.find(request => request.path.endsWith('/app.mjs'));
+  const appRequest = assets.find(request => request.path.endsWith('/app.js'));
   assert.ok(dataRequest.at < appRequest.finished, 'Dataset starts before app evaluation can start.');
   await delayed.page.screenshot({ path: path.join(output, 'startup-ready.png') });
   assert.equal(await delayed.page.evaluate(() => 'dataset' in window.alongStartup), false, 'App releases the consumed text handoff.');
   await finish(delayed, { truthfulPending: true, modules: assets });
+  const cacheCase = { kind: 'cache' };
+  const warm = await open('warm', cacheCase);
+  await warm.page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('along:public:')));
+  await warm.page.reload({ waitUntil: 'commit' });
+  await warm.page.waitForFunction(() => document.querySelector('#update-status')?.textContent === '正在检查更新…');
+  assert.match(await warm.page.locator('#visible-stat').textContent(), /12 次/);
+  assert.ok(await warm.page.locator('#edit-place').isDisabled());
+  cacheCase.release();
+  await warm.page.waitForFunction(() => !document.querySelector('#edit-place').disabled);
+  assert.deepEqual(requests.filter(r => r.scenario === 'warm' && r.path.endsWith('/dataset.json')).map(r => r.status), [200, 304]);
+  assert.deepEqual(warm.errors, []);
+  await warm.context.close();
+  cases.push({ name: 'warm', cachedPreview: true, revalidated: true });
   const missingEntry = await open('entry-missing', { kind: 'entry-missing' });
   await missingEntry.page.waitForFunction(() => !document.querySelector('#error').hidden);
   assert.equal(await missingEntry.page.locator('#error').textContent(), '地图页面未能加载，请稍后刷新。');
@@ -215,8 +236,8 @@ try {
   let socketClosed = false;
   try { await fetch(origin); } catch { socketClosed = true; }
   cleanup = { serverClosed: !server.listening, socketClosed, scratchRemoved: !(await fs.stat(scratch).catch(() => false)) };
-  await fs.writeFile(path.join(output, 'startup.json'), JSON.stringify({ passed: cases.length === 15, synthetic: true, withoutRequestInterception: true, cases, cleanup }, null, 2));
+  await fs.writeFile(path.join(output, 'startup.json'), JSON.stringify({ passed: cases.length === 16, synthetic: true, withoutRequestInterception: true, cases, cleanup }, null, 2));
 }
-assert.equal(cases.length, 15);
+assert.equal(cases.length, 16);
 assert.deepEqual(cleanup, { serverClosed: true, socketClosed: true, scratchRemoved: true });
 console.log('Startup passed: one early dataset GET, truthful loading, missing and failed results, zero tracks, nested CSP-safe modules, validated revisions, and closed-page cleanup.');

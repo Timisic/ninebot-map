@@ -78,10 +78,24 @@ try {
           visibility.push({ light, zoom, count, contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05), luminance: a, pixel });
         }
       }
+      // With many routes, zoom reuses a transformed raster until the final redraw.
+      map.setView(path[0], 13);
+      layer.setView({}, { tracks: Array.from({ length: 100 }, (_, id) => ({ id, paths: [path] })) }, false, null);
+      await wait(50);
+      const start = map.latLngToContainerPoint(path[1]);
+      map.setZoomAround(point, 13.25, { animate: false });
+      const transform = new DOMMatrix(getComputedStyle(layer.canvas).transform);
+      const canvasBox = layer.canvas.getBoundingClientRect(), mapBox = map.getContainer().getBoundingClientRect();
+      const projected = L.point(canvasBox.left - mapBox.left, canvasBox.top - mapBox.top).add(start.multiplyBy(transform.a));
+      const rasterError = projected.distanceTo(map.latLngToContainerPoint(path[1]));
+      await wait(150);
+      const finalScale = new DOMMatrix(getComputedStyle(layer.canvas).transform).a;
+      const raster = { scale: transform.a, rasterError, finalScale };
       send(-240); await wait(25); destroy(); const beforeDestroy = map.getZoom(); send(-240); await wait(200); const afterDestroy = map.getZoom();
       window.wheelTest = { map, send, installWheelZoom };
-      return { visibility, dpr: devicePixelRatio, first, settled, anchorError, sustained, reverseStart, reverseNext, reverseSettled, modes, max, leaveMax, min, leaveMin, cancellation, beforeDestroy, afterDestroy, progression, alignment };
+      return { raster, visibility, dpr: devicePixelRatio, first, settled, anchorError, sustained, reverseStart, reverseNext, reverseSettled, modes, max, leaveMax, min, leaveMin, cancellation, beforeDestroy, afterDestroy, progression, alignment };
     });
+    assert.ok(trace.raster.scale > 1 && trace.raster.rasterError < 2 && trace.raster.finalScale === 1, JSON.stringify(trace.raster));
     assert.ok(trace.first > 13 && trace.first < 13.25, JSON.stringify(trace));
     assert.equal(trace.settled, 13.25);
     assert.ok(trace.anchorError <= 1.5);

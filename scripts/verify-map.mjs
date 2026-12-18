@@ -57,8 +57,8 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#visible-stat').textContent.includes('12 次'));
   const font = await page.evaluate(async () => {
-    await document.fonts.load('400 14px "Smiley Sans"'); await document.fonts.ready;
-    return { loaded: [...document.fonts].some(face => face.family.includes('Smiley Sans') && face.status === 'loaded'), family: getComputedStyle(document.documentElement).fontFamily, synthesis: getComputedStyle(document.documentElement).fontSynthesis, samples: ['#running', '.metrics', '.leaflet-container', '#place-label'].map(selector => getComputedStyle(document.querySelector(selector)).fontFamily) };
+    await document.fonts.load('400 14px "Along UI"'); await document.fonts.ready;
+    return { loaded: [...document.fonts].some(face => face.family.includes('Along UI') && face.status === 'loaded'), family: getComputedStyle(document.documentElement).fontFamily, synthesis: getComputedStyle(document.documentElement).fontSynthesis, samples: ['#running', '.activity-nav', '.leaflet-container', '#place-label'].map(selector => getComputedStyle(document.querySelector(selector)).fontFamily) };
   });
   assert.equal(font.loaded, true, JSON.stringify(font));
   assert.equal((await page.locator('#nature-total').textContent()).trim(), '出门放风感受自然 0 h 0 min');
@@ -86,7 +86,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 960 });
   if (process.env.VERIFICATION_OUTPUT) await fs.writeFile(path.join(process.env.VERIFICATION_OUTPUT, 'nature-toolbar.json'), JSON.stringify(toolbarGeometry, null, 2));
   assert.equal(font.synthesis, 'none');
-  assert.ok(font.samples.every(family => family.startsWith('"Smiley Sans"')));
+  assert.ok(font.samples.every(family => family.startsWith('"Along UI"')));
   assert.ok(fonts.some(response => response.status === 200 && response.type === 'font/woff2' && /\/assets\/[a-f0-9]{64}\/fonts\/smiley-sans\//.test(response.url)), JSON.stringify(fonts));
   const themeMeasurements = [];
   for (const width of [1440, 390, 320]) themeMeasurements.push(...await themeGeometry(page, width));
@@ -101,8 +101,8 @@ try {
   await page.locator('#map').evaluate(element => { window.originalMapElement = element; });
   assert.equal(await page.title(), 'Along');
   assert.equal(await page.locator('#date-panel, #from, #to, #page-title').count(), 0);
-  assert.equal(await page.locator('.route-legend').evaluate(element => getComputedStyle(element).fontSize), '11px');
-  assert.equal(await page.locator('.metrics').evaluate(element => getComputedStyle(element).fontSize), '11px');
+  assert.equal(await page.locator('.route-legend').evaluate(element => getComputedStyle(element).fontSize), '13px');
+  assert.equal(await page.locator('.metrics').evaluate(element => getComputedStyle(element).fontSize), '13px');
   assert.equal(await page.locator('html').getAttribute('data-theme-preference'), 'system');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -144,7 +144,7 @@ try {
   await page.waitForFunction(() => !document.querySelector('.destination-marker.is-cued'), null, { timeout: 3500 });
   const expiredAt = await page.evaluate(() => performance.now());
   assert.ok(expiredAt >= renewedCueDeadline && expiredAt < renewedCueDeadline + 600, JSON.stringify({ renewedCueDeadline, expiredAt }));
-  assert.equal(await page.locator('.destination-marker button').count(), 0, 'Unnamed places lose their temporary pin when the cue expires.');
+  assert.equal(await page.locator('.destination-marker .place-cue-name').textContent(), '地点 1');
   assert.equal(await page.locator('.leaflet-map-pane').getAttribute('style'), cueView);
   assert.deepEqual(selectedPin, { disk: 'rgb(234, 245, 239)', pin: 'rgb(23, 75, 78)' });
   const viewBeforeTheme = await page.locator('.leaflet-map-pane').getAttribute('style');
@@ -154,7 +154,7 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
   assert.equal(await page.locator('#place-label').inputValue(), '尚未保存的名称');
   assert.equal(await page.locator('.leaflet-map-pane').getAttribute('style'), viewBeforeTheme);
-  assert.equal(await page.locator('.destination-marker button').count(), 0);
+  assert.equal(await page.locator('.destination-marker .place-cue-name').count(), 1);
   await selectTheme(page, 'system');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -180,6 +180,26 @@ try {
   assert.match(await page.locator('#visible-stat').textContent(), /12 次/);
   await page.locator('#map-options > summary').click();
   await page.locator('#show-grid').check();
+  assert.ok(await page.locator('#heat-legend').isVisible());
+  const peak = Number(await page.locator('#heat-min').getAttribute('max'));
+  assert.ok(peak > 1 && peak <= 12);
+  const heatPixels = () => page.locator('.route-canvas').evaluate(async canvas => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let colored = 0;
+    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 60) colored++;
+    return colored;
+  });
+  const routes = await heatPixels();
+  assert.ok(routes > 0);
+  await page.locator('#heat-mode').selectOption('cells');
+  const grid = await heatPixels();
+  assert.ok(grid > routes);
+  await page.locator('#heat-min').fill(String(peak));
+  assert.equal(await page.locator('#heat-value').textContent(), peak + ' 次');
+  assert.ok(await heatPixels() < grid);
+  await page.locator('#heat-min').fill('1');
+  await page.locator('#heat-mode').selectOption('routes');
   await page.locator('#map-options > summary').click();
   const mapBox = await page.locator('#map').boundingBox(); await page.mouse.move(mapBox.x + 500, mapBox.y + 400);
   await page.waitForFunction(() => !document.querySelector('#cell-info').hidden);
@@ -387,7 +407,7 @@ try {
     assert.equal(await retinaPage.locator('.leaflet-control-zoom-in').getAttribute('aria-disabled'), 'true');
     await retinaPage.waitForFunction(() => document.querySelector('img.leaflet-tile-loaded'));
     const tileZooms = await retinaPage.locator('img.leaflet-tile').evaluateAll(images => images.map(image => Number(new URL(image.src).pathname.split('/')[1])));
-    assert.ok(tileZooms.length > 0 && tileZooms.every(zoom => zoom <= 19));
+    assert.ok(tileZooms.length > 0 && tileZooms.every(zoom => zoom <= 19), JSON.stringify({ name, tileZooms, urls:tileRequests.slice(-3) }));
     if (dpr === 2) {
       await retinaPage.locator('#map-options > summary').click();
       await retinaPage.locator('#basemap').uncheck();
@@ -433,7 +453,6 @@ try {
   await motion.locator('#toggle-places').click();
   await motion.waitForTimeout(100);
   const initialList = await motion.locator('#places').boundingBox();
-  const beforeSelectionView = await motion.locator('.leaflet-map-pane').getAttribute('style');
   await motion.locator('.place-button').first().click();
   const firstMotionDeadline = Number(await motion.locator('.destination-marker.is-cued button').getAttribute('data-cue-expires-at'));
   assert.equal(await motion.locator('.destination-marker.is-cued button').evaluate(element => getComputedStyle(element, '::after').animationName), 'place-cue');
@@ -442,7 +461,10 @@ try {
   const rapidId = await motion.locator('.place-button[aria-pressed=true]').getAttribute('data-place-id');
   assert.equal(await motion.locator('.destination-marker.is-cued button').getAttribute('data-place-id'), rapidId);
   assert.equal(await motion.locator('.destination-marker.is-cued').count(), 1);
-  assert.equal(await motion.locator('.leaflet-map-pane').getAttribute('style'), beforeSelectionView, 'List selection must not move the map.');
+  assert.ok(await motion.locator('.place-cue-name').evaluate(label => {
+    const box = label.getBoundingClientRect(), map = document.querySelector('#map').getBoundingClientRect();
+    return box.left >= map.left && box.top >= map.top && box.right <= map.right && box.bottom <= map.bottom;
+  }), 'List selection must keep the selected label visible.');
   const untilOldDeadline = await motion.evaluate(deadline => deadline - performance.now() + 100, firstMotionDeadline);
   await motion.waitForTimeout(Math.max(0, untilOldDeadline));
   assert.equal(await motion.locator('.destination-marker.is-cued button').getAttribute('data-place-id'), rapidId, 'An old cue timeout must not clear the latest cue.');
@@ -548,6 +570,14 @@ try {
   assert.equal(await placesPage.locator('.place-button[data-place-id="place-103"]').count(), 0);
   await placesPage.locator('#toggle-places').click();
   assert.equal(await placesPage.locator('.place-detail').isVisible(), false);
+  await placesPage.locator('#expand-places').click();
+  await placesPage.locator('#place-search').fill('列表外');
+  assert.equal(await placesPage.locator('.place-button').count(), 1);
+  assert.equal(await placesPage.locator('.place-name').textContent(), '列表外的命名地点');
+  await placesPage.locator('#place-search').fill('');
+  await placesPage.locator('#place-sort').selectOption('days');
+  await placesPage.locator('#place-sort').selectOption('count');
+  await placesPage.locator('#expand-places').click();
   const namePlace = async (id, label) => {
     await placesPage.locator(`.place-button[data-place-id="${id}"]`).click();
     await placesPage.locator('#edit-place').click();
@@ -560,6 +590,11 @@ try {
   assert.equal(await placesPage.locator('#place-total').textContent(), '104 处 · 展示前 100');
   assert.equal((await placesPage.locator('#badminton-stat').textContent()).trim(), '1 次');
   assert.equal(await placesPage.locator('.destination-marker svg.badminton-icon').count(), 2);
+  await placesPage.locator('#clear-selection').click();
+  const cluster = placesPage.locator('.place-cluster button').first();
+  assert.ok(Number(await cluster.textContent()) >= 2);
+  await cluster.click();
+  await placesPage.locator('.place-button[data-place-id="place-001"]').click();
   await placesPage.locator('#merge-place').click();
   await placesPage.locator('#merge-target').selectOption('place-000');
   await placesPage.locator('#merge-form button[type=submit]').click();
@@ -574,7 +609,7 @@ try {
   await namePlace('place-000', '');
   await placesPage.waitForFunction(() => !document.querySelector('.destination-marker.is-cued'));
   assert.equal(await placesPage.locator('.destination-marker svg.badminton-icon').count(), 0);
-  assert.equal(await placesPage.locator('.destination-marker').count(), 1);
+  assert.equal(await placesPage.locator('.destination-marker').count(), 2);
   assert.equal(await placesPage.locator('.place-count').first().textContent(), '2次');
   assert.equal((await placesPage.locator('#badminton-stat').textContent()).trim(), '0 次');
   await namePlace('place-000', '奥森南门');
@@ -620,7 +655,7 @@ try {
   assert.equal(await placesPage.locator('.place-method p').evaluate(element => { const box = element.getBoundingClientRect(); return box.top >= 56 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth; }), true);
   assert.deepEqual(placeErrors, []);
   await placesContext.close();
-  console.log(JSON.stringify({ passed: true, checks: ['named-marker-beyond-list-100', 'explicit-merge-rename-reload-clear', 'same-label-separate', 'badminton-day-dedup', 'nature-exact-seconds-display', 'bounded-mobile-panel-four-viewports', 'local-smiley-font', 'theme-icon-centered-three-widths', 'menu-selected-row-contained', 'rounded-svg-controls', 'cue-monotonic-expiry', 'cue-renewal-preserves-edit', 'cue-rapid-selection', 'cue-locate-renewal', 'cue-reduced-motion', 'temporary-unnamed-selected-pin', 'default-system', 'theme-persistence-reload', 'theme-preserves-view-and-unsaved-label', 'blocked-storage-toggle', 'short-settings-disclosure', 'both-theme-contrast', 'desktop', 'mobile', 'mobile-activity-navigation-390-320', 'counts', 'no-date-filter', 'labels-persist', 'invalid-source-preserves', 'area-hover', 'raw-coordinates-basemap-toggle', 'visible-base-and-repeat-contrast', 'contrast', 'no-external-network', 'no-page-errors', 'online-layer-cleanup', 'two-layer-switches-only', 'quiet-label-scale', 'tiny-svg-markers', 'marker-opens-panel', 'fractional-tile-rendering-dpr1-dpr2', 'light-repeat-deepening', 'keyboard-marker-selection', 'delayed-tile-continuity', 'stable-place-reselection', 'drawer-draft-and-focus', 'route-contrast-two-themes-multiple-zooms'], font, fonts, themeMeasurements, cue: { cueId, initialCueDeadline, renewedCueDeadline, expiredAt, selectedPin }, contrast, overlapBrightnessRatio: +(six / one).toFixed(2) }, null, 2));
+  console.log(JSON.stringify({ passed: true, checks: ['named-marker-beyond-list-100', 'explicit-merge-rename-reload-clear', 'same-label-separate', 'badminton-day-dedup', 'nature-exact-seconds-display', 'bounded-mobile-panel-four-viewports', 'along-ui-subset', 'heat-threshold-and-mode', 'search-beyond-100', 'cluster-zoom', 'theme-icon-centered-three-widths', 'menu-selected-row-contained', 'rounded-svg-controls', 'cue-monotonic-expiry', 'cue-renewal-preserves-edit', 'cue-rapid-selection', 'cue-locate-renewal', 'cue-reduced-motion', 'temporary-unnamed-selected-pin', 'default-system', 'theme-persistence-reload', 'theme-preserves-view-and-unsaved-label', 'blocked-storage-toggle', 'short-settings-disclosure', 'both-theme-contrast', 'desktop', 'mobile', 'mobile-activity-navigation-390-320', 'counts', 'no-date-filter', 'labels-persist', 'invalid-source-preserves', 'area-hover', 'raw-coordinates-basemap-toggle', 'visible-base-and-repeat-contrast', 'contrast', 'no-external-network', 'no-page-errors', 'online-layer-cleanup', 'two-layer-switches-only', 'quiet-label-scale', 'tiny-svg-markers', 'marker-opens-panel', 'fractional-tile-rendering-dpr1-dpr2', 'light-repeat-deepening', 'keyboard-marker-selection', 'delayed-tile-continuity', 'stable-place-reselection', 'drawer-draft-and-focus', 'route-contrast-two-themes-multiple-zooms'], font, fonts, themeMeasurements, cue: { cueId, initialCueDeadline, renewedCueDeadline, expiredAt, selectedPin }, contrast, overlapBrightnessRatio: +(six / one).toFixed(2) }, null, 2));
 } finally {
   try { await browser?.close(); } finally {
     if (server.exitCode === null && server.signalCode === null) await new Promise(resolve => {

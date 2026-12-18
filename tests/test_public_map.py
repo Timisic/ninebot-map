@@ -119,18 +119,19 @@ class PublicMapTests(unittest.TestCase):
             paths = {str(p.relative_to(site)) for p in site.rglob('*') if p.is_file()}
             snapshot = viewer_resources(WEB_ROOT)
             expected = {filename for filename, _ in ASSETS.values()} | {'dataset.json', 'vendor/leaflet/LICENSE', 'vendor/gcoord/LICENSE', 'vendor/lucide/LICENSE'}
-            expected |= {f'assets/{snapshot.bundle_hash}/{filename}' for filename, _ in ASSETS.values() if filename != 'index.html'}
+            expected |= set(IMMUTABLE_FILES)
+            expected |= {f'assets/{snapshot.bundle_hash}/{filename}' for filename in IMMUTABLE_FILES}
             self.assertEqual(paths, expected)
             validate_public(json.loads((site / 'dataset.json').read_text()))
             html = (site / 'index.html').read_text()
             self.assertNotIn('type="file"', html)
             self.assertNotIn('import-button', html)
-            self.assertIn(f'src="./assets/{snapshot.bundle_hash}/app.mjs"', html)
+            self.assertIn(f'src="./assets/{snapshot.bundle_hash}/app.js"', html)
             self.assertIn(f'src="./assets/{snapshot.bundle_hash}/startup.js"', html)
             self.assertNotIn('theme-init.js', html)
             preloads = re.findall(r'<link rel="modulepreload" href="([^"]+)"', html)
             dependencies = set()
-            pending = ['app.mjs']
+            pending = ['app.js']
             while pending:
                 filename = pending.pop()
                 for relative in re.findall(r"from ['\"](\./[^'\"]+)['\"]", snapshot.files[filename][0].decode()):
@@ -141,13 +142,13 @@ class PublicMapTests(unittest.TestCase):
             self.assertEqual(set(preloads), {f'./assets/{snapshot.bundle_hash}/{filename}' for filename in dependencies})
             self.assertIn('id="empty" class="empty-state" hidden', html)
             self.assertEqual((site / f'assets/{snapshot.bundle_hash}/app.mjs').read_bytes(), (WEB_ROOT / 'app.mjs').read_bytes())
-            for filename in ['fonts/smiley-sans/SmileySans-Oblique.woff2', 'fonts/smiley-sans/LICENSE']:
+            for filename in ['fonts/smiley-sans/AlongUI.woff2', 'fonts/smiley-sans/LICENSE']:
                 self.assertEqual((site / filename).read_bytes(), (WEB_ROOT / filename).read_bytes())
                 self.assertEqual((site / f'assets/{snapshot.bundle_hash}/{filename}').read_bytes(), (WEB_ROOT / filename).read_bytes())
             with self.assertRaises(ValueError):
                 export_site(self.dataset, site)
 
-    def test_bundle_hash_changes_for_any_allowed_source_without_rewriting_imports(self):
+    def test_bundle_hash_changes_for_any_allowed_source_and_uses_js_entry(self):
         with tempfile.TemporaryDirectory() as directory:
             web = Path(directory) / 'web'
             shutil.copytree(WEB_ROOT, web)
@@ -160,7 +161,7 @@ class PublicMapTests(unittest.TestCase):
             self.assertEqual(changed.files['vendor/leaflet/leaflet.css'], original.files['vendor/leaflet/leaflet.css'])
             with patch('nbmap.public_map.WEB_ROOT', web):
                 site = export_site(self.dataset, Path(directory) / 'site')
-            self.assertIn(f'./assets/{changed.bundle_hash}/app.mjs', (site / 'index.html').read_text())
+            self.assertIn(f'./assets/{changed.bundle_hash}/app.js', (site / 'index.html').read_text())
             self.assertFalse(any('?' in str(p) for p in site.rglob('*')))
 
     def test_receiver_validates_stdin_and_rejects_old_or_private_payloads(self):
@@ -244,13 +245,13 @@ class PublicMapTests(unittest.TestCase):
             site = export_site(self.dataset, Path(directory) / 'site')
             current = Path(directory) / 'current'
             current.symlink_to(site, target_is_directory=True)
-            server = module.create_server(current, 0)
+            server = module.create_server(current, 0, read_only_places=True)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                def request(path, method='GET'):
+                def request(path, method='GET', headers=None):
                     client = http.client.HTTPConnection('127.0.0.1', server.server_port)
-                    client.request(method, path)
+                    client.request(method, path, headers=headers or {})
                     response = client.getresponse()
                     result = response.status, dict(response.headers), response.read()
                     client.close()
@@ -259,6 +260,13 @@ class PublicMapTests(unittest.TestCase):
                 self.assertEqual(request('/')[0], 200)
                 self.assertEqual(request('/')[1]['Referrer-Policy'], 'strict-origin-when-cross-origin')
                 self.assertEqual(request('/index.html')[0], 200)
+                self.assertIn(b'data-readonly-places', request('/')[2])
+                self.assertEqual(request('/api/place-names', 'POST')[0], 405)
+                tag = request('/dataset.json')[1]['ETag']
+                for method in ['GET', 'HEAD']:
+                    status, headers, body = request('/dataset.json', method, {'If-None-Match': '"old", W/' + tag})
+                    self.assertEqual((status, headers['ETag'], body), (304, tag, b''))
+                self.assertEqual(request('/dataset.json', headers={'If-None-Match': '"old"'})[0], 200)
                 self.assertEqual(request('/dataset.json')[1]['ETag'], request('/dataset.json', 'HEAD')[1]['ETag'])
                 bundle_hash = re.search(r'\./assets/([a-f0-9]{64})/', (site / 'index.html').read_text()).group(1)
                 for filename in IMMUTABLE_FILES:

@@ -45,11 +45,13 @@ class MapServerTests(unittest.TestCase):
         status, headers, body = self.request('/dataset.json')
         self.assertEqual(status, 200)
         self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertNotIn('X-Along-Cache', headers)
+        self.assertEqual(self.request('/dataset.json', headers={'If-None-Match': 'W/' + headers['ETag']})[0], 304)
         self.assertEqual(json.loads(body)['summary']['ride_count'], 12)
         self.assertEqual(self.server.server_address[0], '127.0.0.1')
 
     def test_local_font_and_license_have_correct_types_and_bytes(self):
-        for filename, content_type in [('fonts/smiley-sans/SmileySans-Oblique.woff2', 'font/woff2'),
+        for filename, content_type in [('fonts/smiley-sans/AlongUI.woff2', 'font/woff2'),
                                        ('fonts/smiley-sans/LICENSE', 'text/plain; charset=utf-8')]:
             status, headers, body = self.request('/' + filename)
             self.assertEqual(status, 200)

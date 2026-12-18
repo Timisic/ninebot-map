@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 import argparse
 import hashlib
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from nbmap.map_server import ASSETS, MAX_BYTES
+from nbmap.map_server import ASSETS, MAX_BYTES, matches_etag
 from nbmap.place_names import MAX_PLACE_BODY, PlaceNameRejected, PlaceNameUnavailable, PlaceNames
 from nbmap.viewer_resources import BUNDLE_HASH, IMMUTABLE_FILES
 from nbmap.public_map import validate_public
@@ -14,10 +15,10 @@ from nbmap.public_updates import PublicUpdates
 import json
 import re
 
-HISTORICAL_IMMUTABLE_FILES = {'theme-init.js': 'text/javascript'}
+HISTORICAL_IMMUTABLE_FILES = {'theme-init.js': 'text/javascript', 'fonts/smiley-sans/SmileySans-Oblique.woff2': 'font/woff2'}
 
 
-def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updates_config=None, updates_state=None, updates=None):
+def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updates_config=None, updates_state=None, updates=None, read_only_places=False):
     root = Path(root).absolute()
     assets_root = Path(assets_root).absolute() if assets_root else root / 'assets'
     dataset_path = Path(dataset_path).resolve() if dataset_path else root / 'dataset.json'
@@ -79,6 +80,8 @@ def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updat
             except (OSError, ValueError):
                 self.send_error(503)
                 return
+            if filename == 'index.html' and read_only_places:
+                body = body.replace(b'<html ', b'<html data-readonly-places ', 1)
             if filename == 'dataset.json':
                 try:
                     served = names.overlay(body)
@@ -88,7 +91,10 @@ def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updat
                 body, etag = served.body, '"' + served.etag + '"'
             else:
                 etag = '"' + hashlib.sha256(body).hexdigest() + '"'
-            self.send_response(200)
+            unchanged = matches_etag(self.headers, etag)
+            self.send_response(304 if unchanged else 200)
+            if filename == 'dataset.json':
+                self.send_header('X-Along-Cache', 'public-v1')
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('ETag', etag)
@@ -97,7 +103,7 @@ def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updat
             self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
             self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
-            if self.command != 'HEAD':
+            if self.command != 'HEAD' and not unchanged:
                 self.wfile.write(body)
 
         do_HEAD = do_GET
@@ -176,7 +182,10 @@ def create_server(root, port=8766, dataset_path=None, *, assets_root=None, updat
 
         def do_POST(self):
             if self.path == '/api/place-names':
-                self.place_names()
+                if read_only_places:
+                    self.send_error(405)
+                else:
+                    self.place_names()
                 return
             if self.path != '/api/update':
                 self.unsupported()
@@ -243,6 +252,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     server = create_server(args.root, args.port, args.dataset,
                            assets_root=args.assets_root,
+                           read_only_places=os.environ.get('ALONG_READONLY_PLACES') == '1',
                            updates_config=args.updates_config, updates_state=args.updates_state)
     print(f'Static map origin: http://127.0.0.1:{server.server_port}/', flush=True)
     try:

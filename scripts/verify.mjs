@@ -38,11 +38,11 @@ async function doctor(checkBrowser) {
     const { chromium } = await import('playwright');
     const channel = process.env.PLAYWRIGHT_CHANNEL || 'chrome';
     if (!['chrome', 'chromium'].includes(channel)) throw new Error('Unsupported browser channel');
-    const chrome = process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : process.platform === 'win32' ? path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe') : '/opt/google/chrome/chrome';
-    const executable = channel === 'chromium' ? chromium.executablePath() : chrome;
     checks.push({ id: 'playwright', passed: true, detail: 'Dependency loaded from this checkout.' });
-    await fs.access(executable, fs.constants.X_OK);
-    checks.push({ id: 'browser', passed: true, detail: `${channel}: ${executable}` });
+    const browser = await chromium.launch(channel === 'chromium' ? {} : { channel });
+    const version = browser.version();
+    await browser.close();
+    checks.push({ id: 'browser', passed: true, detail: `${channel}: ${version}` });
   } catch {
     checks.push({ id: 'browser', passed: false, detail: 'Run npm ci; install Chrome locally, or npx playwright install chromium with PLAYWRIGHT_CHANNEL=chromium.' });
   }

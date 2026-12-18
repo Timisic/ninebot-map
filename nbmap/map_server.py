@@ -13,6 +13,12 @@ from .viewer_resources import ASSETS, WEB_ROOT, viewer_resources
 MAX_BYTES = 40 * 1024 * 1024
 
 
+def matches_etag(headers, etag):
+    # If-None-Match on GET/HEAD uses weak comparison, including CDN-compressed variants.
+    return any(tag.strip().removeprefix('W/') in ('*', etag)
+               for value in headers.get_all('If-None-Match', []) for tag in value.split(','))
+
+
 def read_map_dataset(path):
     with Path(path).open('rb') as source:
         raw = source.read(MAX_BYTES + 1)
@@ -71,6 +77,8 @@ def create_server(dataset_path=None, port=0):
             pass
 
         def _reply(self, status, content=b'', mime='text/plain; charset=utf-8', etag=None):
+            if etag and matches_etag(self.headers, '"' + etag + '"'):
+                status = 304
             self.send_response(status)
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(content)))
@@ -82,7 +90,7 @@ def create_server(dataset_path=None, port=0):
             self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
             self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
-            if self.command != 'HEAD':
+            if self.command != 'HEAD' and status != 304:
                 self.wfile.write(content)
 
         def _valid_request(self):

@@ -29,7 +29,11 @@
     <button id="update-map" type="button" disabled title="正在检查更新服务">更新</button><time id="updated-at"></time><span id="nature-total" aria-label="出门放风感受自然，正在读取停车停留数据"></span><span id="badminton-stat" title="所有含 🏸 的命名地点按骑行日去重，同日多处或返回只计一次"></span><span id="update-status" role="status" aria-live="polite">正在加载路线…</span>
   </section>
   <aside id="places-panel" aria-label="常去地点">
-    <div class="panel-heading"><div><h2>常去地点</h2><span id="place-total">0 处</span></div><button id="close-places" type="button">关闭</button></div>
+    <div class="panel-heading"><div><h2>常去地点</h2><span id="place-total">0 处</span></div><button id="expand-places" aria-expanded="false" aria-controls="places">展开</button><button id="close-places" type="button">关闭</button></div>
+    <div class="place-tools">
+      <input id="place-search" type="search" aria-label="搜索地点" placeholder="搜索名称或编号">
+      <select id="place-sort" aria-label="地点排序"><option value="count">按次数</option><option value="days">按天数</option><option value="name">按名称</option></select>
+    </div>
     <ol id="places"></ol><p id="places-empty">数据就绪后显示常去地点。</p>
     <section class="place-detail" aria-label="所选地点" hidden>
       <p id="selection-empty">选择地点，查看相关路线。</p>
@@ -44,11 +48,18 @@
     <button id="fit" aria-label="查看全部路线" disabled>全图</button>
     <details id="map-options"><summary>图层</summary><div class="settings-content">
       <h2>地图显示</h2>
+      <button id="focus-area" disabled>主要活动区域</button>
       <label class="check"><span>道路底图</span><input id="basemap" type="checkbox" disabled></label>
-      <label class="check"><span>经过次数</span><input id="show-grid" type="checkbox" disabled></label>
+      <label class="check"><span>高频路线热力图</span><input id="show-grid" type="checkbox" disabled></label>
+      <div id="heat-options" hidden>
+        <label for="heat-mode">显示方式 <select id="heat-mode"><option value="routes">沿路线</option><option value="cells">区域网格</option></select></label>
+        <label for="heat-min">最低经过次数 <output id="heat-value" for="heat-min">1 次</output></label>
+        <input type="range" min="1" max="1" value="1" id="heat-min">
+        <p>每格约 200 米，同一次行程只计一次。点按地图查看次数。</p>
+      </div>
     </div></details>
   </div>
-  <section class="map-summary" aria-label="路线统计"><div class="metrics" aria-live="polite"><span id="visible-stat">当前地图 <strong>读取中</strong></span><span id="history-stat">全部历史 <strong>读取中</strong></span></div><div class="route-legend" aria-label="路线叠加，颜色越强表示重复经过越多"><span>路线叠加</span><i></i><i></i><i></i><span>多</span></div></section>
+  <section class="map-summary" aria-label="路线统计"><div class="metrics" aria-live="polite"><span id="visible-stat">当前地图 <strong>读取中</strong></span><span id="history-stat">全部历史 <strong>读取中</strong></span></div><div id="heat-legend" hidden><span id="heat-low"></span><i></i><span id="heat-high"></span></div><div class="route-legend" aria-label="路线叠加，颜色越强表示重复经过越多"><span>路线叠加</span><i></i><i></i><i></i><span>多</span></div></section>
   <div id="cell-info" class="cell-info" hidden role="status"></div>
   <div id="error" class="error" role="alert" hidden></div>
 </main>
