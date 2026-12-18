@@ -62,6 +62,26 @@ try {
   });
   assert.equal(font.loaded, true, JSON.stringify(font));
   assert.equal((await page.locator('#nature-total').textContent()).trim(), '出门放风感受自然 0 h 0 min');
+  const session = await context.newCDPSession(page);
+  const captureTheme = () => page.screenshot({ clip: { x: 0, y: 0, width: 280, height: 174 } });
+  try {
+    await selectTheme(page, 'light');
+    const light = await captureTheme();
+    await session.send('Emulation.setAutoDarkModeOverride', { enabled: true });
+    const forced = await captureTheme();
+    assert.ok(light.equals(forced), 'Browser auto-dark must preserve the rendered light header and toolbar.');
+    for (const preference of ['dark', 'light', 'system']) {
+      await selectTheme(page, preference);
+      const expected = preference === 'light' ? 'light' : 'dark';
+      assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+      for (const selector of ['#updated-at', '#nature-total', '#badminton-stat', '#visible-stat', '#history-stat', '.route-legend']) {
+        assert.equal(await page.locator(selector).evaluate(el => getComputedStyle(el).textShadow), 'none', selector);
+      }
+    }
+  } finally {
+    await session.send('Emulation.setAutoDarkModeOverride', {});
+    await session.detach();
+  }
   const toolbarGeometry = [];
   for (const width of [1440, 390, 320, 640, 844]) {
     await page.setViewportSize({ width, height: width === 640 ? 360 : 960 });
@@ -655,7 +675,7 @@ try {
   assert.equal(await placesPage.locator('.place-method p').evaluate(element => { const box = element.getBoundingClientRect(); return box.top >= 56 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth; }), true);
   assert.deepEqual(placeErrors, []);
   await placesContext.close();
-  console.log(JSON.stringify({ passed: true, checks: ['named-marker-beyond-list-100', 'explicit-merge-rename-reload-clear', 'same-label-separate', 'badminton-day-dedup', 'nature-exact-seconds-display', 'bounded-mobile-panel-four-viewports', 'along-ui-subset', 'heat-threshold-and-mode', 'search-beyond-100', 'cluster-zoom', 'theme-icon-centered-three-widths', 'menu-selected-row-contained', 'rounded-svg-controls', 'cue-monotonic-expiry', 'cue-renewal-preserves-edit', 'cue-rapid-selection', 'cue-locate-renewal', 'cue-reduced-motion', 'temporary-unnamed-selected-pin', 'default-system', 'theme-persistence-reload', 'theme-preserves-view-and-unsaved-label', 'blocked-storage-toggle', 'short-settings-disclosure', 'both-theme-contrast', 'desktop', 'mobile', 'mobile-activity-navigation-390-320', 'counts', 'no-date-filter', 'labels-persist', 'invalid-source-preserves', 'area-hover', 'raw-coordinates-basemap-toggle', 'visible-base-and-repeat-contrast', 'contrast', 'no-external-network', 'no-page-errors', 'online-layer-cleanup', 'two-layer-switches-only', 'quiet-label-scale', 'tiny-svg-markers', 'marker-opens-panel', 'fractional-tile-rendering-dpr1-dpr2', 'light-repeat-deepening', 'keyboard-marker-selection', 'delayed-tile-continuity', 'stable-place-reselection', 'drawer-draft-and-focus', 'route-contrast-two-themes-multiple-zooms'], font, fonts, themeMeasurements, cue: { cueId, initialCueDeadline, renewedCueDeadline, expiredAt, selectedPin }, contrast, overlapBrightnessRatio: +(six / one).toFixed(2) }, null, 2));
+  console.log(JSON.stringify({ passed: true, checks: ['named-marker-beyond-list-100', 'explicit-merge-rename-reload-clear', 'same-label-separate', 'badminton-day-dedup', 'nature-exact-seconds-display', 'bounded-mobile-panel-four-viewports', 'along-ui-subset', 'heat-threshold-and-mode', 'search-beyond-100', 'cluster-zoom', 'auto-dark-light-pixels', 'shadow-free-map-text', 'theme-icon-centered-three-widths', 'menu-selected-row-contained', 'rounded-svg-controls', 'cue-monotonic-expiry', 'cue-renewal-preserves-edit', 'cue-rapid-selection', 'cue-locate-renewal', 'cue-reduced-motion', 'temporary-unnamed-selected-pin', 'default-system', 'theme-persistence-reload', 'theme-preserves-view-and-unsaved-label', 'blocked-storage-toggle', 'short-settings-disclosure', 'both-theme-contrast', 'desktop', 'mobile', 'mobile-activity-navigation-390-320', 'counts', 'no-date-filter', 'labels-persist', 'invalid-source-preserves', 'area-hover', 'raw-coordinates-basemap-toggle', 'visible-base-and-repeat-contrast', 'contrast', 'no-external-network', 'no-page-errors', 'online-layer-cleanup', 'two-layer-switches-only', 'quiet-label-scale', 'tiny-svg-markers', 'marker-opens-panel', 'fractional-tile-rendering-dpr1-dpr2', 'light-repeat-deepening', 'keyboard-marker-selection', 'delayed-tile-continuity', 'stable-place-reselection', 'drawer-draft-and-focus', 'route-contrast-two-themes-multiple-zooms'], font, fonts, themeMeasurements, cue: { cueId, initialCueDeadline, renewedCueDeadline, expiredAt, selectedPin }, contrast, overlapBrightnessRatio: +(six / one).toFixed(2) }, null, 2));
 } finally {
   try { await browser?.close(); } finally {
     if (server.exitCode === null && server.signalCode === null) await new Promise(resolve => {
